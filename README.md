@@ -56,6 +56,36 @@ is always derived server-side and made unique, never taken from the client.
 
 `DELETE /api/songs?url=...` removes one, with the same token.
 
+## Download button
+
+The player's deck has a Download key (the arrow after `>>`; a full-width
+"Download" key on phones). It saves the track that is loaded, through
+`GET /api/download?url=<track url>`, which sends the file with
+`Content-Disposition: attachment`. Only catalog tracks are served: the seed
+albums' files, and the Added album's URLs re-checked on every redirect.
+
+- **Browser:** the file saves through the browser's own downloads. Tracks a game
+  posted in (not from the catalog) are fetched in the page and saved as a blob,
+  or opened in a new tab if their host has no CORS headers.
+- **Cordova APK:** an Android WebView drops `<a download>`, blob links and
+  attachment responses, so the player hands the same URL to the system browser,
+  and Android's download manager saves it to Downloads with a notification. It
+  calls the deployed site (`https://azlegend.easierbycode.deno.net`), since a
+  bundled copy served from `https://localhost` has no `/api` routes. Override it
+  with `<html data-site-origin="https://...">`.
+  - Recommended: `cordova plugin add cordova-plugin-inappbrowser`, so it opens
+    with `cordova.InAppBrowser.open(url, "_system")`.
+  - Without it, it falls back to `window.open(url, "_system")`, which relies on
+    the default `config.xml` line `<allow-intent href="https://*/*" />`. Do not
+    add the site to `<allow-navigation>`, or the WebView opens it in-app and the
+    download is dropped.
+- **Embedded in a game's iframe:** the player posts
+  `{ type: "music-player:download", url, file, title }` to its host. A Cordova
+  host can save it natively with
+  `cordova.InAppBrowser.open(message.url, "_system")`.
+
+`window.MusicPlayer.download()` presses the key from script.
+
 ## Watch app
 
 `wear/` contains a standalone Wear OS player (Pixel Watch 5) that downloads the

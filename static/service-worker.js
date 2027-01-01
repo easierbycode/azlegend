@@ -1,6 +1,8 @@
-const VERSION = "azlegend-fresh-v2";
+const VERSION = "azlegend-fresh-v3";
 const SHELL_CACHE = VERSION + "-shell";
-const MEDIA_CACHE = VERSION + "-media";
+// Kept at v2 on purpose: bumping VERSION refreshes the app shell, but songs
+// people saved offline should survive it.
+const MEDIA_CACHE = "azlegend-fresh-v2-media";
 const ALBUM_INDEX_URL = "/public/music/albums.json";
 
 const AUDIO_PARTY_ASSETS = [
@@ -123,6 +125,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   const url = new URL(request.url);
+
+  // API responses (the Download button's attachments included) always come
+  // from the network; a cached "/" must never be saved as someone's track.
+  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) {
+    return;
+  }
 
   if (request.mode === "navigate") {
     event.respondWith(networkFirst(request, "/"));
