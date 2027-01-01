@@ -299,7 +299,7 @@ button[disabled] {
 
 .transport {
   display: grid;
-  grid-template-columns: 1fr 1.4fr 1fr 1fr;
+  grid-template-columns: 1fr 1.4fr 1fr 1fr 0.8fr;
   gap: 8px;
   margin-bottom: 14px;
 }
@@ -311,6 +311,37 @@ button[disabled] {
 .transport #playButton {
   border-color: rgba(45, 255, 135, 0.58);
   color: var(--accent);
+}
+
+/* Download: an icon key on the deck, a labelled full-width key on phones. */
+.transport #downloadButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.download-icon {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: square;
+}
+
+.download-label {
+  display: none;
+}
+
+#downloadButton.is-busy .download-icon {
+  animation: download-pulse 900ms ease-in-out infinite;
+}
+
+@keyframes download-pulse {
+  50% {
+    transform: translateY(3px);
+  }
 }
 
 .seek-row {
@@ -407,6 +438,14 @@ button[disabled] {
     grid-template-columns: repeat(2, 1fr);
   }
 
+  .transport #downloadButton {
+    grid-column: 1 / -1;
+  }
+
+  .download-label {
+    display: inline;
+  }
+
   .seek-row {
     grid-template-columns: 42px minmax(0, 1fr) 42px;
   }
@@ -493,4 +532,10 @@ button[disabled] {
 
 .album-modal-close {
   align-self: flex-end;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #downloadButton.is-busy .download-icon {
+    animation: none;
+  }
 }

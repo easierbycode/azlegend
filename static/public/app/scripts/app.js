@@ -4,6 +4,12 @@
   var ALBUM_INDEX_URL = "/public/music/albums.json";
   var DEFAULT_BRAND = "Golden";
   var MESSAGE_PREFIX = "music-player:";
+  // The deployed site. Downloads go through its /api/download route, which
+  // sends the file as an attachment. A Cordova APK serves its bundled copy of
+  // the player from https://localhost (or file://), where that route does not
+  // exist, so it uses this origin instead. An embedding page can override it
+  // with <html data-site-origin="https://...">.
+  var SITE_ORIGIN = "https://azlegend.easierbycode.deno.net";
 
   var state = {
     albums: [],
@@ -31,6 +37,7 @@
     playButton: document.getElementById("playButton"),
     stopButton: document.getElementById("stopButton"),
     nextButton: document.getElementById("nextButton"),
+    downloadButton: document.getElementById("downloadButton"),
     seekControl: document.getElementById("seekControl"),
     currentTime: document.getElementById("currentTime"),
     duration: document.getElementById("duration"),
@@ -107,7 +114,9 @@
       id: String(album.id || album.title || "album-" + Date.now()),
       title: album.title || titleize(album.id || "Album"),
       tracksUrl: typeof album.tracks === "string" ? album.tracks : album.tracksUrl || null,
-      tracks: tracks
+      tracks: tracks,
+      // Only albums from the site's own index can be fetched by /api/download.
+      catalog: false
     };
   }
 
@@ -171,6 +180,9 @@
     elements.tapeLabel.textContent = album ? album.title : DEFAULT_BRAND;
 
     document.title = track ? track.title + " - " + DEFAULT_BRAND : DEFAULT_BRAND + " - AZ Legend";
+    if (elements.downloadButton && !elements.downloadButton.classList.contains("is-busy")) {
+      elements.downloadButton.disabled = !track;
+    }
     renderTrackList();
   }
 
@@ -429,6 +441,9 @@
   function addAlbums(albums, options) {
     options = options || {};
     var incoming = (Array.isArray(albums) ? albums : [albums]).map(normalizeAlbum);
+    incoming.forEach(function (album) {
+      album.catalog = options.catalog === true;
+    });
 
     return Promise.all(incoming.map(resolveAlbumTracks)).then(function (resolved) {
       resolved.forEach(function (album) {
@@ -823,6 +838,141 @@
       });
   }
 
+  // ---------------------------------------------------------------------
+  // Download — saves the current track to the device.
+  //
+  // A browser saves it from /api/download, which answers with
+  // Content-Disposition: attachment. An Android WebView (Cordova) ignores
+  // <a download>, blob: links and attachment responses, so inside an APK the
+  // same URL is handed to the system browser, and Android's download manager
+  // saves it to Downloads with its usual notification.
+  // ---------------------------------------------------------------------
+
+  function isCordova() {
+    return !!(window.cordova && window.cordova.platformId);
+  }
+
+  // Android WebView without Cordova in this window: e.g. this player embedded
+  // in an iframe inside a Cordova game. "wv" is in every WebView user agent.
+  function isAndroidWebView() {
+    return /; wv\)/.test(navigator.userAgent || "");
+  }
+
+  function siteOrigin() {
+    var override = document.documentElement.getAttribute("data-site-origin");
+    if (override) {
+      return override.replace(/\/+$/, "");
+    }
+    var protocol = window.location.protocol;
+    if (isCordova() || (protocol !== "http:" && protocol !== "https:")) {
+      return SITE_ORIGIN;
+    }
+    return window.location.origin;
+  }
+
+  function downloadUrlFor(track) {
+    return siteOrigin() + "/api/download?url=" + encodeURIComponent(track.url);
+  }
+
+  function downloadFileName(track) {
+    var name = track.file || (track.title || "track").replace(/[^A-Za-z0-9._-]+/g, "_") + ".mp3";
+    return name.replace(/[\\/:*?"<>|]+/g, "_");
+  }
+
+  function openInSystemBrowser(url) {
+    var inAppBrowser = window.cordova && window.cordova.InAppBrowser;
+    if (inAppBrowser && typeof inAppBrowser.open === "function") {
+      inAppBrowser.open(url, "_system");
+      return;
+    }
+    // Without the plugin, cordova-android hands a navigation it is not allowed
+    // to make in-app to the system through config.xml's <allow-intent>.
+    window.open(url, "_system");
+  }
+
+  function clickLink(href, fileName) {
+    var link = document.createElement("a");
+    link.href = href;
+    link.download = fileName;
+    link.rel = "noopener";
+    link.style.display = "none";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
+  function setDownloadBusy(isBusy) {
+    var button = elements.downloadButton;
+    button.classList.toggle("is-busy", isBusy);
+    button.disabled = isBusy || !currentTrack();
+    button.setAttribute("aria-busy", isBusy ? "true" : "false");
+  }
+
+  // Tracks a host posted in (not from the catalog) are unknown to the server,
+  // so the browser fetches them itself. That needs the host to allow CORS;
+  // otherwise the file is opened in a new tab to save from there.
+  function saveViaBlob(track, fileName) {
+    setDownloadBusy(true);
+    setStatus("Downloading");
+    return fetch(new URL(track.url, window.location.href).href)
+      .then(function (response) {
+        if (!response.ok) {
+          throw new Error("HTTP " + response.status);
+        }
+        return response.blob();
+      })
+      .then(function (blob) {
+        var objectUrl = URL.createObjectURL(blob);
+        clickLink(objectUrl, fileName);
+        window.setTimeout(function () {
+          URL.revokeObjectURL(objectUrl);
+        }, 60000);
+        setStatus("Downloaded");
+      })
+      .catch(function () {
+        window.open(track.url, "_blank", "noopener");
+        setStatus("Opened track to save");
+      })
+      .finally(function () {
+        setDownloadBusy(false);
+      });
+  }
+
+  function downloadTrack() {
+    var track = currentTrack();
+    var album = currentAlbum();
+    if (!track) {
+      return;
+    }
+
+    var fileName = downloadFileName(track);
+    var url = downloadUrlFor(track);
+    var fromCatalog = !!(album && album.catalog);
+
+    // A host app (say a Cordova game embedding this page in an iframe) can
+    // save the file natively: see "Download" in the README.
+    broadcastToHosts({
+      type: MESSAGE_PREFIX + "download",
+      url: fromCatalog ? url : new URL(track.url, window.location.href).href,
+      file: fileName,
+      title: track.title
+    });
+
+    if (isCordova() || isAndroidWebView()) {
+      openInSystemBrowser(fromCatalog ? url : new URL(track.url, window.location.href).href);
+      setStatus("Saving to Downloads");
+      return;
+    }
+
+    if (fromCatalog) {
+      clickLink(url, fileName);
+      setStatus("Downloading");
+      return;
+    }
+
+    saveViaBlob(track, fileName);
+  }
+
   function bindEvents() {
     elements.playButton.addEventListener("click", togglePlayback);
     elements.stopButton.addEventListener("click", stopTrack);
@@ -838,6 +988,9 @@
       playNeighbor(1);
     });
     elements.offlineButton.addEventListener("click", cacheOfflineAudio);
+    if (elements.downloadButton) {
+      elements.downloadButton.addEventListener("click", downloadTrack);
+    }
 
     if (elements.brand) {
       elements.brand.addEventListener("click", openAlbumModal);
@@ -923,7 +1076,7 @@
         return response.json();
       })
       .then(function (albumIndex) {
-        return addAlbums(albumIndex);
+        return addAlbums(albumIndex, { catalog: true });
       })
       .then(function () {
         setStatus("Choose a song");
@@ -981,6 +1134,7 @@
       return playNeighbor(-1);
     },
     getState: playerState,
+    download: downloadTrack,
     openAlbumModal: openAlbumModal,
     closeAlbumModal: closeAlbumModal
   };

@@ -4,7 +4,7 @@
     "kv"
   ],
   "tasks": {
-    "check": "deno fmt --check deno.json README.md main.ts utils.ts client.ts added.ts songurl.ts vite.config.ts routes && deno lint main.ts utils.ts client.ts added.ts songurl.ts vite.config.ts routes && deno check main.ts added.ts songurl.ts routes/**/*.tsx routes/**/*.ts && deno test --allow-read --allow-write --allow-env",
+    "check": "deno fmt --check deno.json README.md main.ts utils.ts client.ts added.ts songurl.ts download.ts vite.config.ts routes && deno lint main.ts utils.ts client.ts added.ts songurl.ts download.ts vite.config.ts routes && deno check main.ts added.ts songurl.ts download.ts routes/**/*.tsx routes/**/*.ts && deno test --allow-read --allow-write --allow-env",
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
     "start": "deno serve -A _fresh/server.js",
